@@ -64,12 +64,13 @@ class ChatThreadService:
         # 2.查询会话历史
         config = {"configurable": {"thread_id": thread_id}}
         state_snapshot = await self.agent.aget_state(config)
+        # 3.读取additional_info
         additional_infos = state_snapshot.values.get("additional_info", {})
 
-        # 3.封装历史消息
+        # 4.处理消息历史
         messages = []
         for message in state_snapshot.values.get('messages', []):
-            # 判断类型，决定role
+            # 4.1.只保留用户消息和AI消息
             if isinstance(message, HumanMessage):
                 role = "user"
             elif isinstance(message, AIMessage):
@@ -77,6 +78,7 @@ class ChatThreadService:
             else:
                 continue
 
+            # 4.2.组装信息
             if message.text:
                 messages.append(
                     ChatMessageResponse(
@@ -87,7 +89,19 @@ class ChatThreadService:
                 )
 
 
+        # 5.处理interrupt
+        interrupts = None
+        if hasattr(state_snapshot, 'interrupts') and state_snapshot.interrupts:
+            interrupts = state_snapshot.interrupts
+        elif hasattr(state_snapshot, 'tasks') and state_snapshot.tasks:
+            for task in state_snapshot.tasks:
+                if hasattr(task, 'interrupts') and task.interrupts:
+                    interrupts = task.interrupts
+                    break
+
+
         return ChatHistoryResponse(
-            thread_id = thread_id,
-            messages = messages
+            thread_id=thread_id,
+            messages=messages,
+            interrupt = interrupts[0].value if interrupts else None
         )

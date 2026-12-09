@@ -5,6 +5,7 @@ from langgraph.graph.state import CompiledStateGraph
 from aiostream import stream as astream
 from langgraph.stream import CustomTransformer
 from sqlalchemy.ext.asyncio import AsyncSession
+from langgraph.types import Command
 
 from app.modules.chat_thread.repository import ChatThreadRepository
 from app.modules.chat_thread.exceptions import ChatThreadNotFound
@@ -28,8 +29,13 @@ class ChatService:
             # 指定会话不属于当前用户
             raise ChatThreadNotFound()
 
-        # 2.组织消息
-        _input = {"messages": [HumanMessage(request.message)]}
+        # 2.校验通过后，调用Agent
+
+        # 2.1.准备Agent输入
+        if request.decision:
+            _input = Command(resume=request.decision)
+        else:
+            _input = {"messages": [HumanMessage(content=request.message)]}
 
         # 3.组织config，实现会话记忆
         config = {"configurable": {"thread_id": request.thread_id}}
@@ -67,6 +73,11 @@ class ChatService:
                 if isinstance(data, dict) and data.get("type") == "additional_info":
                     additional_info = data.get("data", {})
                     yield ServerSentEvent(data=additional_info, event="additional_info")
+
+        interrupts = await stream.interrupts()
+        for item in interrupts:
+            yield ServerSentEvent(data=item.value, event="interrupt")
+
 
         if final_message_id and additional_info:
             # 将additional_info更新到state中
